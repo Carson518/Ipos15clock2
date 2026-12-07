@@ -2,6 +2,13 @@
 #import <Foundation/Foundation.h>
 #import <CoreText/CoreText.h>
 #import <objc/runtime.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+void MSHookMessageEx(Class _class, SEL message, IMP hook, IMP *old);
+#ifdef __cplusplus
+}
+#endif
 #define PLIST_PATH @"/var/jb/var/mobile/Library/Preferences/com.yourname.ipados15clock.plist"
 #define NOTIFY_NAME "com.yourname.ipados15clock/ReloadPrefs"
 static BOOL kEnabled = YES;
@@ -214,60 +221,48 @@ insets.top = minTopInset;
 }
 return insets;
 }
-@interface SBFLockScreenDateView : UIView
-@end
-%hook SBFLockScreenDateView
- * (void)didMoveToWindow {
-   %orig;
-   HandleDateViewDidMoveToWindow(self);
-   }
- * (void)layoutSubviews {
-   %orig;
-   HandleDateViewLayoutSubviews(self);
-   }
-%end
-@interface SBUIProudLockIconView : UIView
-@end
-%hook SBUIProudLockIconView
- * (void)didMoveToWindow {
-   %orig;
-   HandleProudLockDidMoveToWindow(self);
-   }
- * (void)setHidden:(BOOL)hidden {
-   if (ShouldForceShowProudLock()) {
-   %orig(NO);
-   return;
-   }
-   %orig;
-   }
- * (void)layoutSubviews {
-   %orig;
-   HandleProudLockLayoutSubviews(self);
-   }
-%end
-@interface CSProudLockViewController : UIViewController
-@end
-%hook CSProudLockViewController
- * (BOOL)_canShowWhileLocked {
-   return YES;
-   }
-%end
-@interface CSFocusActivityView : UIView
-@end
-%hook CSFocusActivityView
- * (void)layoutSubviews {
-   %orig;
-   HandleFocusActivityLayoutSubviews(self);
-   }
-%end
-@interface CSCombinedListViewController : UIViewController
- * (UIEdgeInsets)_listViewDefaultContentInsets;
-   @end
-%hook CSCombinedListViewController
- * (UIEdgeInsets)_listViewDefaultContentInsets {
-   return AdjustedListInsets(%orig);
-   }
-%end
+static void (*orig_DateView_didMoveToWindow)(id self, SEL _cmd);
+static void hook_DateView_didMoveToWindow(id self, SEL _cmd) {
+orig_DateView_didMoveToWindow(self, _cmd);
+HandleDateViewDidMoveToWindow((UIView *)self);
+}
+static void (*orig_DateView_layoutSubviews)(id self, SEL _cmd);
+static void hook_DateView_layoutSubviews(id self, SEL _cmd) {
+orig_DateView_layoutSubviews(self, _cmd);
+HandleDateViewLayoutSubviews((UIView *)self);
+}
+static void (*orig_ProudLock_didMoveToWindow)(id self, SEL _cmd);
+static void hook_ProudLock_didMoveToWindow(id self, SEL _cmd) {
+orig_ProudLock_didMoveToWindow(self, _cmd);
+HandleProudLockDidMoveToWindow((UIView *)self);
+}
+static void (*orig_ProudLock_setHidden)(id self, SEL _cmd, BOOL hidden);
+static void hook_ProudLock_setHidden(id self, SEL _cmd, BOOL hidden) {
+if (ShouldForceShowProudLock()) {
+orig_ProudLock_setHidden(self, _cmd, NO);
+return;
+}
+orig_ProudLock_setHidden(self, _cmd, hidden);
+}
+static void (*orig_ProudLock_layoutSubviews)(id self, SEL _cmd);
+static void hook_ProudLock_layoutSubviews(id self, SEL _cmd) {
+orig_ProudLock_layoutSubviews(self, _cmd);
+HandleProudLockLayoutSubviews((UIView *)self);
+}
+static BOOL (*orig_ProudLockVC_canShowWhileLocked)(id self, SEL _cmd);
+static BOOL hook_ProudLockVC_canShowWhileLocked(id self, SEL _cmd) {
+return YES;
+}
+static void (*orig_FocusActivity_layoutSubviews)(id self, SEL _cmd);
+static void hook_FocusActivity_layoutSubviews(id self, SEL _cmd) {
+orig_FocusActivity_layoutSubviews(self, _cmd);
+HandleFocusActivityLayoutSubviews((UIView *)self);
+}
+static UIEdgeInsets (*orig_CombinedList_defaultContentInsets)(id self, SEL _cmd);
+static UIEdgeInsets hook_CombinedList_defaultContentInsets(id self, SEL _cmd) {
+UIEdgeInsets insets = orig_CombinedList_defaultContentInsets(self, _cmd);
+return AdjustedListInsets(insets);
+}
 static void PreferencesChangedCallback(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo) {
 LoadPreferences();
 dispatch_async(dispatch_get_main_queue(), ^{
@@ -282,7 +277,8 @@ for (UIWindow *window in windowScene.windows) {
 }
 });
 }
-%ctor {
+**attribute**((constructor))
+static void InitIPadOS15LockClock(void) {
 LoadPreferences();
 CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
 NULL,
@@ -290,4 +286,27 @@ PreferencesChangedCallback,
 CFSTR(NOTIFY_NAME),
 NULL,
 CFNotificationSuspensionBehaviorDeliverImmediately);
+Class dateViewCls = objc_getClass("SBFLockScreenDateView");
+if (dateViewCls) {
+MSHookMessageEx(dateViewCls, @selector(didMoveToWindow), (IMP)hook_DateView_didMoveToWindow, (IMP *)&orig_DateView_didMoveToWindow);
+MSHookMessageEx(dateViewCls, @selector(layoutSubviews), (IMP)hook_DateView_layoutSubviews, (IMP *)&orig_DateView_layoutSubviews);
+}
+Class proudLockCls = objc_getClass("SBUIProudLockIconView");
+if (proudLockCls) {
+MSHookMessageEx(proudLockCls, @selector(didMoveToWindow), (IMP)hook_ProudLock_didMoveToWindow, (IMP *)&orig_ProudLock_didMoveToWindow);
+MSHookMessageEx(proudLockCls, @selector(setHidden:), (IMP)hook_ProudLock_setHidden, (IMP *)&orig_ProudLock_setHidden);
+MSHookMessageEx(proudLockCls, @selector(layoutSubviews), (IMP)hook_ProudLock_layoutSubviews, (IMP *)&orig_ProudLock_layoutSubviews);
+}
+Class proudLockVCCls = objc_getClass("CSProudLockViewController");
+if (proudLockVCCls) {
+MSHookMessageEx(proudLockVCCls, @selector(_canShowWhileLocked), (IMP)hook_ProudLockVC_canShowWhileLocked, (IMP *)&orig_ProudLockVC_canShowWhileLocked);
+}
+Class focusActivityCls = objc_getClass("CSFocusActivityView");
+if (focusActivityCls) {
+MSHookMessageEx(focusActivityCls, @selector(layoutSubviews), (IMP)hook_FocusActivity_layoutSubviews, (IMP *)&orig_FocusActivity_layoutSubviews);
+}
+Class combinedListCls = objc_getClass("CSCombinedListViewController");
+if (combinedListCls) {
+MSHookMessageEx(combinedListCls, @selector(_listViewDefaultContentInsets), (IMP)hook_CombinedList_defaultContentInsets, (IMP *)&orig_CombinedList_defaultContentInsets);
+}
 }
