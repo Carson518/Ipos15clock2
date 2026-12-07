@@ -7,7 +7,7 @@ jobs:
 build:
 runs-on: macos-latest
 steps:
-    - uses: actions/checkout@v4
+- uses: actions/checkout@v4
 - name: Install Theos
 run: brew install ldid xz dpkg && git clone --recursive https://github.com/theos/theos.git $HOME/theos && curl -LO https://github.com/theos/sdks/archive/master.zip && ditto -x -k master.zip . && mv sdks-master/*.sdk $HOME/theos/sdks/ && rm -rf master.zip sdks-master
 - name: Build Deb
