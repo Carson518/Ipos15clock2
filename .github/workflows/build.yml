@@ -6,8 +6,8 @@
 "runs-on": "macos-latest",
 "steps": [
 {"uses": "actions/checkout@v4"},
-{"name": "Install Theos", "run": "brew install ldid xz dpkg && git clone --recursive https://github.com/theos/theos.git {{ runner.home }}/theos && mkdir -p{{ runner.home }}/theos/sdks && curl -LO https://github.com/theos/sdks/archive/master.zip && ditto -x -k master.zip . && mv sdks-master/*.sdk {{ runner.home }}/theos/sdks/ && rm -rf master.zip sdks-master"},
-{"name": "Build Deb", "env": {"THEOS": "{{ runner.home }}/theos"}, "run": "make clean && make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless"},
+{"name": "Setup Theos", "uses": "theos/setup-theos@v1"},
+{"name": "Build Deb", "run": "make clean && make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless"},
 {"name": "Upload Artifact", "uses": "actions/upload-artifact@v4", "with": {"name": "iPadOS15LockClock-Rootless-Deb", "path": "packages/*.deb"}}
 ]
 }
