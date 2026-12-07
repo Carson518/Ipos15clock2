@@ -1,37 +1,36 @@
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 #import <CoreText/CoreText.h>
-// Rootless 偏好設定檔案路徑與通知名稱
+#import <objc/runtime.h>
 #define PLIST_PATH @"/var/jb/var/mobile/Library/Preferences/com.yourname.ipados15clock.plist"
 #define NOTIFY_NAME "com.yourname.ipados15clock/ReloadPrefs"
 static BOOL kEnabled = YES;
 static NSInteger kSelectedModel = 0;
-// 支援的 iPad 機型列表
+static const void *kTimeLabelKey = &kTimeLabelKey;
+static const void *kDateLabelKey = &kDateLabelKey;
+static const void *kTimerKey = &kTimerKey;
 typedef NS_ENUM(NSInteger, iPadModelType) {
-iPadModel_Auto = 0,          // 自動偵測
-iPadModel_Air3_Pro105,       // iPad Air 3 / Pro 10.5"
-iPadModel_iPad6_Pro97,       // iPad 6 / Pro 9.7"
-iPadModel_iPad7_8_9,         // iPad 7 / 8 / 9
-iPadModel_Mini5,             // iPad mini 5
-iPadModel_Pro11_All,         // iPad Pro 11" (1/2/3/4 代)
-iPadModel_Pro129_New,        // iPad Pro 12.9" (3/4/5/6 代)
-iPadModel_Pro129_Old,        // iPad Pro 12.9" (1/2 代)
-iPadModel_Mini6,             // iPad mini 6
-iPadModel_Air4_5             // iPad Air 4 / 5
+iPadModel_Auto = 0,
+iPadModel_Air3_Pro105,
+iPadModel_iPad6_Pro97,
+iPadModel_iPad7_8_9,
+iPadModel_Mini5,
+iPadModel_Pro11_All,
+iPadModel_Pro129_New,
+iPadModel_Pro129_Old,
+iPadModel_Mini6,
+iPadModel_Air4_5
 };
-// 各機型的時鐘字體大小、直橫向間距與鎖頭圖示配置
 typedef struct {
-CGFloat timeFontSize;        // 時間字體大小
-CGFloat dateFontSize;        // 日期字體大小
-CGFloat topPaddingPortrait;  // 直向時距離螢幕頂部距離
-CGFloat topPaddingLandscape; // 橫向時距離螢幕頂部距離
-CGFloat timeDateSpacing;     // 時間與日期之間的間距
-BOOL hasFaceID;              // 是否為全面屏機型（顯示頂部鎖頭圖示）
+CGFloat timeFontSize;
+CGFloat dateFontSize;
+CGFloat topPaddingPortrait;
+CGFloat topPaddingLandscape;
+CGFloat timeDateSpacing;
+BOOL hasFaceID;
 } ClockLayoutConfig;
-// 根據所選機型回傳對應的 iPadOS 15 排版參數
 static ClockLayoutConfig GetConfigForModel(iPadModelType model) {
 ClockLayoutConfig config;
-// 自動偵測螢幕解析度
 if (model == iPadModel_Auto) {
 CGSize screenSize = [UIScreen mainScreen].nativeBounds.size;
 CGFloat maxDim = MAX(screenSize.width, screenSize.height);
@@ -44,169 +43,198 @@ else if (maxDim == 2160) model = iPadModel_iPad7_8_9;
 else model = iPadModel_iPad6_Pro97;
 }
 switch (model) {
-case iPadModel_Pro129_New: // Pro 12.9" (3/4/5/6 gen)
+case iPadModel_Pro129_New:
 config = (ClockLayoutConfig){88.0, 23.0, 78.0, 56.0, 4.0, YES};
 break;
-case iPadModel_Pro129_Old: // Pro 12.9" (1/2 gen - 傳統 Home 鍵)
+case iPadModel_Pro129_Old:
 config = (ClockLayoutConfig){88.0, 23.0, 64.0, 48.0, 4.0, NO};
 break;
-case iPadModel_Pro11_All:  // Pro 11" (1/2/3/4 gen)
+case iPadModel_Pro11_All:
 config = (ClockLayoutConfig){82.0, 21.0, 74.0, 52.0, 3.0, YES};
 break;
-case iPadModel_Air4_5:     // Air 4 / 5
+case iPadModel_Air4_5:
 config = (ClockLayoutConfig){82.0, 21.0, 72.0, 50.0, 3.0, YES};
 break;
-case iPadModel_Mini6:      // Mini 6
+case iPadModel_Mini6:
 config = (ClockLayoutConfig){76.0, 19.5, 66.0, 44.0, 2.0, YES};
 break;
-case iPadModel_Air3_Pro105:// Air 3 / Pro 10.5"
+case iPadModel_Air3_Pro105:
 config = (ClockLayoutConfig){80.0, 21.0, 60.0, 45.0, 3.0, NO};
 break;
-case iPadModel_iPad7_8_9:  // iPad 7 / 8 / 9
+case iPadModel_iPad7_8_9:
 config = (ClockLayoutConfig){80.0, 21.0, 60.0, 45.0, 3.0, NO};
 break;
-case iPadModel_Mini5:      // Mini 5
+case iPadModel_Mini5:
 config = (ClockLayoutConfig){74.0, 19.0, 52.0, 38.0, 2.0, NO};
 break;
-case iPadModel_iPad6_Pro97:// iPad 6 / Pro 9.7"
+case iPadModel_iPad6_Pro97:
 default:
 config = (ClockLayoutConfig){78.0, 20.5, 58.0, 44.0, 3.0, NO};
 break;
 }
 return config;
 }
-// 讀取設定檔案
-static void LoadPreferences() {
+static void LoadPreferences(void) {
 NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:PLIST_PATH];
 if (prefs) {
 kEnabled = prefs[@"enabled"] ? [prefs[@"enabled"] boolValue] : YES;
 kSelectedModel = prefs[@"ipadModel"] ? [prefs[@"ipadModel"] integerValue] : 0;
 }
 }
-// ============================================================================
-// 1. 恢復 iPadOS 15 鎖屏時鐘樣式與直橫向適配
-// ============================================================================
+static void UpdateClassicClockForView(UIView *view) {
+if (!kEnabled || !view) return;
+UILabel *timeLabel = objc_getAssociatedObject(view, kTimeLabelKey);
+UILabel *dateLabel = objc_getAssociatedObject(view, kDateLabelKey);
+if (!timeLabel || !dateLabel) return;
+ClockLayoutConfig cfg = GetConfigForModel((iPadModelType)kSelectedModel);
+CGSize boundsSize = view.bounds.size;
+if (boundsSize.width == 0) {
+boundsSize = [UIScreen mainScreen].bounds.size;
+}
+BOOL isLandscape = boundsSize.width > boundsSize.height;
+NSDate *now = [NSDate date];
+NSDateFormatter *timeFormatter = [[NSDateFormatter alloc] init];
+[timeFormatter setDateFormat:[NSDateFormatter dateFormatFromTemplate:@"j:mm" options:0 locale:[NSLocale currentLocale]]];
+NSString *timeStr = [[timeFormatter stringFromDate:now] stringByReplacingOccurrencesOfString:@"AM" withString:@""];
+timeStr = [timeStr stringByReplacingOccurrencesOfString:@"PM" withString:@""];
+timeStr = [timeStr stringByReplacingOccurrencesOfString:@"上午" withString:@""];
+timeStr = [timeStr stringByReplacingOccurrencesOfString:@"下午" withString:@""];
+timeStr = [timeStr stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
+[dateFormatter setLocalizedDateFormatFromTemplate:@"MMMMdEEEE"];
+NSString *dateStr = [dateFormatter stringFromDate:now];
+timeLabel.font = [UIFont systemFontOfSize:cfg.timeFontSize weight:UIFontWeightLight];
+dateLabel.font = [UIFont systemFontOfSize:cfg.dateFontSize weight:UIFontWeightRegular];
+timeLabel.text = timeStr;
+dateLabel.text = dateStr;
+CGFloat topY = isLandscape ? cfg.topPaddingLandscape : cfg.topPaddingPortrait;
+CGFloat width = boundsSize.width;
+[timeLabel sizeToFit];
+[dateLabel sizeToFit];
+CGFloat timeHeight = timeLabel.frame.size.height;
+CGFloat dateHeight = dateLabel.frame.size.height;
+timeLabel.frame = CGRectMake(0, topY, width, timeHeight);
+dateLabel.frame = CGRectMake(0, topY + timeHeight + cfg.timeDateSpacing, width, dateHeight);
+}
+static void HandleDateViewDidMoveToWindow(UIView *view) {
+if (!kEnabled || !view) return;
+UILabel *timeLabel = objc_getAssociatedObject(view, kTimeLabelKey);
+if (!timeLabel) {
+timeLabel = [[UILabel alloc] init];
+timeLabel.textColor = [UIColor whiteColor];
+timeLabel.textAlignment = NSTextAlignmentCenter;
+timeLabel.layer.shadowColor = [UIColor blackColor].CGColor;
+timeLabel.layer.shadowOpacity = 0.25;
+timeLabel.layer.shadowRadius = 4.0;
+timeLabel.layer.shadowOffset = CGSizeMake(0, 1);
+[view addSubview:timeLabel];
+objc_setAssociatedObject(view, kTimeLabelKey, timeLabel, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+UILabel *dateLabel = [[UILabel alloc] init];
+dateLabel.textColor = [UIColor whiteColor];
+dateLabel.textAlignment = NSTextAlignmentCenter;
+dateLabel.layer.shadowColor = [UIColor blackColor].CGColor;
+dateLabel.layer.shadowOpacity = 0.25;
+dateLabel.layer.shadowRadius = 3.0;
+dateLabel.layer.shadowOffset = CGSizeMake(0, 1);
+[view addSubview:dateLabel];
+objc_setAssociatedObject(view, kDateLabelKey, dateLabel, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+__weak UIView *weakView = view;
+NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer * _Nonnull t) {
+UIView *strongView = weakView;
+if (strongView && strongView.window) {
+UpdateClassicClockForView(strongView);
+}
+}];
+objc_setAssociatedObject(view, kTimerKey, timer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+UpdateClassicClockForView(view);
+}
+static void HandleDateViewLayoutSubviews(UIView *view) {
+if (!view) return;
+UILabel *timeLabel = objc_getAssociatedObject(view, kTimeLabelKey);
+UILabel *dateLabel = objc_getAssociatedObject(view, kDateLabelKey);
+if (!kEnabled) {
+if (timeLabel) timeLabel.hidden = YES;
+if (dateLabel) dateLabel.hidden = YES;
+for (UIView *subview in view.subviews) {
+if (subview != timeLabel && subview != dateLabel) {
+subview.hidden = NO;
+subview.alpha = 1.0;
+}
+}
+return;
+}
+for (UIView *subview in view.subviews) {
+if (subview != timeLabel && subview != dateLabel) {
+subview.hidden = YES;
+subview.alpha = 0.0;
+}
+}
+if (timeLabel) timeLabel.hidden = NO;
+if (dateLabel) dateLabel.hidden = NO;
+UpdateClassicClockForView(view);
+}
+static BOOL ShouldForceShowProudLock(void) {
+return kEnabled && GetConfigForModel((iPadModelType)kSelectedModel).hasFaceID;
+}
+static void HandleProudLockDidMoveToWindow(UIView *view) {
+if (!view || !ShouldForceShowProudLock()) return;
+view.hidden = NO;
+view.alpha = 1.0;
+}
+static void HandleProudLockLayoutSubviews(UIView *view) {
+if (!view || !ShouldForceShowProudLock() || !view.superview) return;
+CGFloat parentWidth = view.superview.bounds.size.width;
+if (parentWidth > 0) {
+CGRect frame = view.frame;
+frame.origin.x = (parentWidth - frame.size.width) / 2.0;
+frame.origin.y = 22.0;
+view.frame = frame;
+}
+}
+static void HandleFocusActivityLayoutSubviews(UIView *view) {
+if (!kEnabled || !view) return;
+ClockLayoutConfig cfg = GetConfigForModel((iPadModelType)kSelectedModel);
+BOOL isLandscape = [UIScreen mainScreen].bounds.size.width > [UIScreen mainScreen].bounds.size.height;
+CGFloat clockBottomY = (isLandscape ? cfg.topPaddingLandscape : cfg.topPaddingPortrait) + cfg.timeFontSize + cfg.dateFontSize + 28.0;
+CGRect frame = view.frame;
+if (frame.origin.y < clockBottomY) {
+frame.origin.y = clockBottomY;
+view.frame = frame;
+}
+}
+static UIEdgeInsets AdjustedListInsets(UIEdgeInsets insets) {
+if (kEnabled) {
+ClockLayoutConfig cfg = GetConfigForModel((iPadModelType)kSelectedModel);
+BOOL isLandscape = [UIScreen mainScreen].bounds.size.width > [UIScreen mainScreen].bounds.size.height;
+CGFloat minTopInset = (isLandscape ? cfg.topPaddingLandscape : cfg.topPaddingPortrait) + cfg.timeFontSize + cfg.dateFontSize + 65.0;
+if (insets.top < minTopInset) {
+insets.top = minTopInset;
+}
+}
+return insets;
+}
 @interface SBFLockScreenDateView : UIView
-@property (nonatomic, strong) UILabel *classicTimeLabel;
-@property (nonatomic, strong) UILabel *classicDateLabel;
-@property (nonatomic, strong) NSTimer *clockUpdateTimer;
- * (void)updateClassicClockLayoutAndText;
-   @end
+@end
 %hook SBFLockScreenDateView
-%property (nonatomic, strong) UILabel *classicTimeLabel;
-%property (nonatomic, strong) UILabel *classicDateLabel;
-%property (nonatomic, strong) NSTimer *clockUpdateTimer;
  * (void)didMoveToWindow {
    %orig;
-   if (!kEnabled) return;
-   if (!self.classicTimeLabel) {
-   // 建立 iOS 15 經典細體時間標籤
-   self.classicTimeLabel = [[UILabel alloc] init];
-   self.classicTimeLabel.textColor = [UIColor whiteColor];
-   self.classicTimeLabel.textAlignment = NSTextAlignmentCenter;
-   self.classicTimeLabel.layer.shadowColor = [UIColor blackColor].CGColor;
-   self.classicTimeLabel.layer.shadowOpacity = 0.25;
-   self.classicTimeLabel.layer.shadowRadius = 4.0;
-   self.classicTimeLabel.layer.shadowOffset = CGSizeMake(0, 1);
-   [self addSubview:self.classicTimeLabel];
-   // 建立 iOS 15 經典日期標籤
-   self.classicDateLabel = [[UILabel alloc] init];
-   self.classicDateLabel.textColor = [UIColor whiteColor];
-   self.classicDateLabel.textAlignment = NSTextAlignmentCenter;
-   self.classicDateLabel.layer.shadowColor = [UIColor blackColor].CGColor;
-   self.classicDateLabel.layer.shadowOpacity = 0.25;
-   self.classicDateLabel.layer.shadowRadius = 3.0;
-   self.classicDateLabel.layer.shadowOffset = CGSizeMake(0, 1);
-   [self addSubview:self.classicDateLabel];
-   // 每秒更新一次時間
-   self.clockUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
-   target:self
-   selector:@selector(updateClassicClockLayoutAndText)
-   userInfo:nil
-   repeats:YES];
-   }
-   [self updateClassicClockLayoutAndText];
+   HandleDateViewDidMoveToWindow(self);
    }
  * (void)layoutSubviews {
    %orig;
-   if (!kEnabled) {
-   if (self.classicTimeLabel) self.classicTimeLabel.hidden = YES;
-   if (self.classicDateLabel) self.classicDateLabel.hidden = YES;
-   for (UIView *subview in self.subviews) {
-   if (subview != self.classicTimeLabel && subview != self.classicDateLabel) {
-   subview.hidden = NO;
-   subview.alpha = 1.0;
-   }
-   }
-   return;
-   }
-   // 隱藏 iPadOS 16 原生粗體時鐘與小工具視圖
-   for (UIView *subview in self.subviews) {
-   if (subview != self.classicTimeLabel && subview != self.classicDateLabel) {
-   subview.hidden = YES;
-   subview.alpha = 0.0;
-   }
-   }
-   self.classicTimeLabel.hidden = NO;
-   self.classicDateLabel.hidden = NO;
-   [self updateClassicClockLayoutAndText];
-   }
-%new
- * (void)updateClassicClockLayoutAndText {
-   if (!kEnabled || !self.classicTimeLabel) return;
-   ClockLayoutConfig cfg = GetConfigForModel((iPadModelType)kSelectedModel);
-   // 偵測目前是否為橫向 (Landscape)
-   CGSize boundsSize = self.bounds.size;
-   if (boundsSize.width == 0) {
-   boundsSize = [UIScreen mainScreen].bounds.size;
-   }
-   BOOL isLandscape = boundsSize.width > boundsSize.height;
-   // 格式化時間（跟隨系統 12/24 小時制並移除 AM/PM 字樣）
-   NSDate *now = [NSDate date];
-   NSDateFormatter *timeFormatter = [[NSDateFormatter alloc] init];
-   [timeFormatter setDateFormat:[NSDateFormatter dateFormatFromTemplate:@"j:mm" options:0 locale:[NSLocale currentLocale]]];
-   NSString *timeStr = [[timeFormatter stringFromDate:now] stringByReplacingOccurrencesOfString:@"AM" withString:@""];
-   timeStr = [timeStr stringByReplacingOccurrencesOfString:@"PM" withString:@""];
-   timeStr = [timeStr stringByReplacingOccurrencesOfString:@"上午" withString:@""];
-   timeStr = [timeStr stringByReplacingOccurrencesOfString:@"下午" withString:@""];
-   timeStr = [timeStr stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-   // 格式化日期
-   NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
-   [dateFormatter setLocalizedDateFormatFromTemplate:@"MMMMdEEEE"];
-   NSString *dateStr = [dateFormatter stringFromDate:now];
-   // 套用 iPadOS 15 經典細體字重
-   self.classicTimeLabel.font = [UIFont systemFontOfSize:cfg.timeFontSize weight:UIFontWeightLight];
-   self.classicDateLabel.font = [UIFont systemFontOfSize:cfg.dateFontSize weight:UIFontWeightRegular];
-   self.classicTimeLabel.text = timeStr;
-   self.classicDateLabel.text = dateStr;
-   // 計算直向與橫向座標
-   CGFloat topY = isLandscape ? cfg.topPaddingLandscape : cfg.topPaddingPortrait;
-   CGFloat width = boundsSize.width;
-   [self.classicTimeLabel sizeToFit];
-   [self.classicDateLabel sizeToFit];
-   CGFloat timeHeight = self.classicTimeLabel.frame.size.height;
-   CGFloat dateHeight = self.classicDateLabel.frame.size.height;
-   self.classicTimeLabel.frame = CGRectMake(0, topY, width, timeHeight);
-   self.classicDateLabel.frame = CGRectMake(0, topY + timeHeight + cfg.timeDateSpacing, width, dateHeight);
+   HandleDateViewLayoutSubviews(self);
    }
 %end
-// ============================================================================
-// 2. 全面屏 Face ID iPad 恢復頂部鎖頭圖示 (ProudLock)
-// ============================================================================
 @interface SBUIProudLockIconView : UIView
 @end
 %hook SBUIProudLockIconView
  * (void)didMoveToWindow {
    %orig;
-   if (!kEnabled) return;
-   ClockLayoutConfig cfg = GetConfigForModel((iPadModelType)kSelectedModel);
-   if (cfg.hasFaceID) {
-   self.hidden = NO;
-   self.alpha = 1.0;
-   }
+   HandleProudLockDidMoveToWindow(self);
    }
  * (void)setHidden:(BOOL)hidden {
-   if (kEnabled && GetConfigForModel((iPadModelType)kSelectedModel).hasFaceID) {
+   if (ShouldForceShowProudLock()) {
    %orig(NO);
    return;
    }
@@ -214,64 +242,43 @@ kSelectedModel = prefs[@"ipadModel"] ? [prefs[@"ipadModel"] integerValue] : 0;
    }
  * (void)layoutSubviews {
    %orig;
-   if (!kEnabled) return;
-   ClockLayoutConfig cfg = GetConfigForModel((iPadModelType)kSelectedModel);
-   if (cfg.hasFaceID && self.superview) {
-   CGFloat parentWidth = self.superview.bounds.size.width;
-   if (parentWidth > 0) {
-   CGRect frame = self.frame;
-   frame.origin.x = (parentWidth - frame.size.width) / 2.0;
-   frame.origin.y = 22.0;
-   self.frame = frame;
-   }
-   }
+   HandleProudLockLayoutSubviews(self);
    }
 %end
+@interface CSProudLockViewController : UIViewController
+@end
 %hook CSProudLockViewController
  * (BOOL)_canShowWhileLocked {
    return YES;
    }
-   %end
-// ============================================================================
-// 3. 勿擾模式 (Do Not Disturb / Focus) 恢復 iPadOS 15 位置，避免遮擋時鐘
-// ============================================================================
+%end
 @interface CSFocusActivityView : UIView
 @end
 %hook CSFocusActivityView
  * (void)layoutSubviews {
    %orig;
-   if (!kEnabled) return;
-   ClockLayoutConfig cfg = GetConfigForModel((iPadModelType)kSelectedModel);
-   BOOL isLandscape = [UIScreen mainScreen].bounds.size.width > [UIScreen mainScreen].bounds.size.height;
-   CGFloat clockBottomY = (isLandscape ? cfg.topPaddingLandscape : cfg.topPaddingPortrait) + cfg.timeFontSize + cfg.dateFontSize + 28.0;
-   CGRect frame = self.frame;
-   if (frame.origin.y < clockBottomY) {
-   frame.origin.y = clockBottomY;
-   self.frame = frame;
-   }
+   HandleFocusActivityLayoutSubviews(self);
    }
 %end
+@interface CSCombinedListViewController : UIViewController
+ * (UIEdgeInsets)_listViewDefaultContentInsets;
+   @end
 %hook CSCombinedListViewController
  * (UIEdgeInsets)_listViewDefaultContentInsets {
-   UIEdgeInsets insets = %orig;
-   if (kEnabled) {
-   ClockLayoutConfig cfg = GetConfigForModel((iPadModelType)kSelectedModel);
-   BOOL isLandscape = [UIScreen mainScreen].bounds.size.width > [UIScreen mainScreen].bounds.size.height;
-   CGFloat minTopInset = (isLandscape ? cfg.topPaddingLandscape : cfg.topPaddingPortrait) + cfg.timeFontSize + cfg.dateFontSize + 65.0;
-   if (insets.top < minTopInset) {
-   insets.top = minTopInset;
+   return AdjustedListInsets(%orig);
    }
-   }
-   return insets;
-   }
-   %end
-// 監聽設定頁面變更並即時刷新
+%end
 static void PreferencesChangedCallback(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo) {
 LoadPreferences();
 dispatch_async(dispatch_get_main_queue(), ^{
-for (UIWindow *window in [UIApplication sharedApplication].windows) {
+for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+if ([scene isKindOfClass:[UIWindowScene class]]) {
+UIWindowScene *windowScene = (UIWindowScene *)scene;
+for (UIWindow *window in windowScene.windows) {
 [window setNeedsLayout];
 [window layoutIfNeeded];
+}
+}
 }
 });
 }
